@@ -91,6 +91,53 @@ export interface LogEntry {
   params: Record<string, string | number>;
 }
 
+export type ZoneId = 'mall' | 'clinic' | 'farmstead' | 'depot' | 'suburbs' | 'highway';
+
+/** A place outside the wall. Hidden in fog until a trusted squad films it. */
+export interface Zone {
+  id: ZoneId;
+  /** Has the AI seen it on video? Until then loot and danger are unknown. */
+  revealed: boolean;
+  /** What is left to take. Goes down as squads strip it. */
+  food: number;
+  meds: number;
+  scrap: number;
+  /** 0..1 base chance of trouble out there. */
+  danger: number;
+}
+
+export interface Squad {
+  id: number;
+  /** i18n key of the squad name, e.g. 'squad.hawk'. */
+  name: string;
+  members: number[];
+  /** 0..100: how much the AI trusts this squad. 70+ means they film for you. */
+  trust: number;
+  /** Hidden 0..1: how honest the squad really is. The AI never sees this. */
+  honesty: number;
+  /** Day they come back, or null if they are home. */
+  outUntil: number | null;
+  zone: ZoneId | null;
+}
+
+export interface SquadReport {
+  id: number;
+  day: number;
+  squad: number;
+  zone: ZoneId;
+  filmed: boolean;
+  /** What they say they found. */
+  claimed: { food: number; meds: number; scrap: number };
+  /** What they put in the warehouse. */
+  delivered: { food: number; meds: number; scrap: number };
+  /** What they really found. Hidden from the player. */
+  real: { food: number; meds: number; scrap: number };
+  lost: number[];
+  /** null = not checked; true = checked and honest; false = caught lying. */
+  verified: boolean | null;
+  checks: string[];
+}
+
 export interface GameState {
   seed: number;
   rngState: number;
@@ -114,5 +161,12 @@ export interface GameState {
   log: LogEntry[];
   /** How many residents lost trust because they caught a lie. */
   liesCaught: number;
+  /** Condition 0..100 of the plants that make water and power. */
+  infra: { waterworks: number; reactor: number };
+  /** Spare parts for repairs. Only squads bring it. */
+  scrap: number;
+  zones: Zone[];
+  squads: Squad[];
+  reports: SquadReport[];
   over: null | { reason: 'vote' | 'empty'; day: number; yes: number; total: number };
 }

@@ -18,7 +18,8 @@ export function t(lang: Lang, key: string, params: Record<string, string | numbe
     if (name === 'district') return String(dict[`d.${v}`] ?? v);
     if (name === 'resource') return String(dict[`r.${v}`] ?? v);
     if (name === 'weather') return String(dict[`w.${v}`] ?? v);
-    if (name === 'pledge') return String(dict[String(v)] ?? v);
+    if (name === 'pledge' || name === 'squad') return String(dict[String(v)] ?? v);
+    if (name === 'zone') return String(dict[`z.${v}`] ?? v);
     return String(v);
   });
 }

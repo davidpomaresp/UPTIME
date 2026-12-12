@@ -1,4 +1,4 @@
-import type { DistrictId, Job } from './types';
+import type { DistrictId, Job, Zone } from './types';
 
 /** First names and surnames by origin. Diversity is part of the design. */
 export const ORIGINS: Record<string, { first: string[]; last: string[] }> = {
@@ -40,3 +40,15 @@ export const CHECKS: Record<string, Job[]> = {
   power: ['electrician'],
   meds: ['nurse', 'doctor'],
 };
+
+/** Places outside the wall. Numbers are what is left at the start. */
+export const ZONES: Omit<Zone, 'revealed'>[] = [
+  { id: 'suburbs', food: 140, meds: 10, scrap: 40, danger: 0.08 },
+  { id: 'farmstead', food: 260, meds: 0, scrap: 15, danger: 0.12 },
+  { id: 'mall', food: 200, meds: 20, scrap: 60, danger: 0.2 },
+  { id: 'clinic', food: 20, meds: 90, scrap: 25, danger: 0.22 },
+  { id: 'highway', food: 60, meds: 15, scrap: 120, danger: 0.28 },
+  { id: 'depot', food: 120, meds: 40, scrap: 150, danger: 0.4 },
+];
+
+export const SQUAD_NAMES = ['squad.hawk', 'squad.raven', 'squad.wolf'];

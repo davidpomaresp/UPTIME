@@ -10,7 +10,11 @@ You can be honest, you can lie with the public figures (residents with the right
 
 ## Status
 
-**Phase 1: playable console prototype.** The simulation core already runs in the terminal and in the browser:
+**Phase 2: playable in the browser.** A living city (isometric or top-down, one click to switch), a windowed interface, and squads you have to learn to trust. The same simulation core also runs in the terminal.
+
+**Play it:** https://davidpomaresp.github.io/UPTIME/
+
+What is in:
 
 - 40 to 80 residents (bell around 55, or chosen), diverse origins, ages, jobs, friendships and memory
 - 16 districts, some without cameras (blind spots)
@@ -21,7 +25,13 @@ You can be honest, you can lie with the public figures (residents with the right
 - reading private chats, at the risk of being found out
 - laws (curfew, rationing), weekly pledges, a public decision log
 - weather by season with a 3-week forecast
-- scavenging trips outside (first version of squads)
+- three squads with trust levels: a trusted squad (70+) films the trip and lifts the fog over that place; any other squad comes back with only its word, and may hide part of the loot
+- ways to check a report: count the warehouse, question the squad separately, read their chat (they may notice)
+- six places outside the wall hidden in fog until filmed
+- a waterworks and a reactor that wear down and need spare parts that only squads bring; no power means every camera goes dark
+- laws that build fear night after night: ruling by fear is a real (and costly) path
+- a city view in PixiJS with people walking, day and night, rain, snow and fog, blind spots, fires and raids you saw
+- draggable windows: resources with sparklines, messages with avatars, squads, city, Irene the technician, log, ticker
 - Spanish and English from day one
 
 ## Run it
@@ -30,28 +40,28 @@ You can be honest, you can lie with the public figures (residents with the right
 npm install
 npm run play             # play in the terminal (Spanish)
 npm run play -- --en     # English
-npm run dev              # browser shell at localhost:5173
+npm run dev              # the game in the browser at localhost:5173
 npm test                 # unit tests (Vitest)
 npm run bots             # balance bots: honest, liar, tyrant, idle
 ```
 
 ## Stack
 
-TypeScript (strict) · Vite · Vitest · a pure, seeded simulation core with no DOM dependency, so the same code runs in the CLI, the browser, the tests and the balance bots. Planned: PixiJS for the city view, Preact for the windowed interface, SQLite in the browser with an in-game SQL terminal, Python for balance analysis and the dialogue pipeline.
+TypeScript (strict) · Vite · Vitest · PixiJS (city) · Preact (windows) · a pure, seeded simulation core with no DOM dependency, so the same code runs in the CLI, the browser, the tests and the balance bots. The city is described once in world units and projected either isometric or top-down. Planned: SQLite in the browser with an in-game SQL terminal, Python for balance analysis and the dialogue pipeline.
 
 ```
 src/sim     simulation core (rng, residents, night, wall, lies, vote)
 src/i18n    Spanish and English strings
 src/cli     terminal prototype and balance bots
-src/web     minimal browser shell
+src/web     Preact interface; src/web/city is the PixiJS city (layout, geometry, view)
 tests       Vitest
 docs        design notes
 ```
 
 ## Roadmap
 
-0–1 · Core simulation in the console ← **here**
-2 · City view (isometric and top-down), windowed interface, full squads with trust and video
+0–1 · Core simulation in the console ✓
+2 · City view (isometric and top-down), windowed interface, squads with trust and video ✓ ← **here**
 3 · Residents with real dialogue (curated bank + memory), generations
 4 · Resistance, Irene the technician, the creator mystery, other cities
 5 · Endings, epilogue, tutorial, music and sound
@@ -72,4 +82,4 @@ UPTIME es un juego narrativo de gestión. Nunca pisas la calle: ves la ciudad so
 
 Puedes ser honesta, mentir con los datos públicos (los vecinos con el oficio adecuado pueden pillarte) o gobernar con miedo. La ciudad se acuerda.
 
-**Estado: fase 1, prototipo jugable en consola.** Para probarlo: `npm install` y `npm run play`.
+**Estado: fase 2, jugable en el navegador** (https://davidpomaresp.github.io/UPTIME/). Ciudad viva en isométrica o cenital, ventanas arrastrables, pelotones en los que tienes que aprender a confiar, niebla exterior, plantas de agua y luz, y la muralla. En local: `npm install` y `npm run dev` (o `npm run play` para la consola).

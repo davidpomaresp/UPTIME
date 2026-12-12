@@ -1,9 +1,12 @@
 import { CHECKS, DISTRICTS, ADULT_JOBS, ORIGINS } from './data';
+import { makeSquads, makeZones, resolveSquads, sendSquad, verifyReport, type CheckKind } from './squads';
 import { createRng, type Rng } from './rng';
 import type {
   DistrictId, GameState, Incident, IncidentKind, Pledge, Resident, ResourceKey, Resources,
 } from './types';
 import { EFFECTS, forecast, weatherForWeek } from './weather';
+import { alive, clamp, die, remember } from './util';
+export { alive };
 
 export const TURNS_PER_DAY = 8;
 export const DAYS_PER_WEEK = 7;
@@ -16,7 +19,9 @@ export const COST = {
   falsify: 1,
   correct: 1,
   repairWall: 2,
-  scavenge: 3,
+  sendSquad: 2,
+  verify: 1,
+  repairInfra: 2,
   law: 2,
   pledge: 0,
 } as const;
@@ -56,8 +61,14 @@ export function newGame(opts: NewGameOptions = {}): GameState {
     lies: { food: false, water: false, power: false, meds: false },
     log: [{ day: 1, key: 'log.boot', params: { n: population } }],
     liesCaught: 0,
+    infra: { waterworks: 70, reactor: 75 },
+    scrap: 20,
+    zones: makeZones(),
+    squads: [],
+    reports: [],
     over: null,
   };
+  state.squads = makeSquads(residents, rng);
   state.rngState = rng.state();
   return state;
 }
@@ -106,7 +117,6 @@ function makeResidents(n: number, rng: Rng): Resident[] {
 // ---------------------------------------------------------------- helpers
 
 export const week = (s: GameState): number => Math.ceil(s.day / DAYS_PER_WEEK);
-export const alive = (s: GameState): Resident[] => s.residents.filter((r) => r.alive);
 export const voters = (s: GameState): Resident[] => alive(s).filter((r) => r.age >= 16);
 export const weakestWall = (s: GameState) => s.wall.reduce((a, b) => (b.hp < a.hp ? b : a));
 export const averageTrust = (s: GameState): number => {
@@ -121,13 +131,7 @@ function withRng<T>(s: GameState, fn: (rng: Rng) => T): T {
   return out;
 }
 
-const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 
-function remember(r: Resident, day: number, what: string, delta: number): void {
-  r.trust = clamp(r.trust + delta);
-  r.memory.push({ day, what, delta });
-  if (r.memory.length > 30) r.memory.shift();
-}
 
 function spend(s: GameState, cost: number): void {
   if (s.over) throw new Error('The game is over');
@@ -146,7 +150,9 @@ export type Action =
   | { type: 'repairWall'; segment: number }
   | { type: 'law'; law: 'curfew' | 'rationing' }
   | { type: 'pledge'; key: Pledge['key'] }
-  | { type: 'scavenge' };
+  | { type: 'sendSquad'; squad: number; zone: import('./types').ZoneId }
+  | { type: 'verify'; report: number; how: CheckKind }
+  | { type: 'repairInfra'; plant: 'waterworks' | 'reactor' };
 
 export function costOf(a: Action): number {
   return COST[a.type];
@@ -209,29 +215,20 @@ export function act(s: GameState, a: Action): { key: string; params: Record<stri
         const on = !s.laws[a.law];
         s.laws[a.law] = on;
         for (const r of alive(s)) {
-          if (on) { r.fear = clamp(r.fear + (a.law === 'curfew' ? 6 : 3)); remember(r, s.day, `memory.law.${a.law}`, -3); }
+          if (on) { r.fear = clamp(r.fear + (a.law === 'curfew' ? 12 : 5)); remember(r, s.day, `memory.law.${a.law}`, -3); }
           else { r.fear = clamp(r.fear - 4); remember(r, s.day, `memory.unlaw.${a.law}`, 2); }
         }
         s.log.push({ day: s.day, key: on ? `log.law.${a.law}` : `log.unlaw.${a.law}`, params: {} });
         return [{ key: on ? `law.on.${a.law}` : `law.off.${a.law}`, params: {} }];
       }
-      case 'scavenge': {
-        // First version of squads: a few scavengers go out for the day.
-        // Full squads (trust, filming, verifying their word) come in phase 2.
-        const team = alive(s).filter((r) => r.job === 'scavenger' || r.job === 'guard');
-        if (team.length < 2) throw new Error('Nobody to send outside');
-        const risk = 0.06 + EFFECTS[s.weather].outsideRisk * 0.25;
-        const food = Math.round(rng.int(10, 45) * (1 - EFFECTS[s.weather].outsideRisk));
-        const meds = rng.chance(0.5) ? rng.int(2, 10) : 0;
-        s.resources.food += food;
-        s.resources.meds += meds;
-        const out: { key: string; params: Record<string, string | number> }[] = [{ key: 'scavenge.done', params: { food, meds } }];
-        if (rng.chance(risk)) {
-          const lost = rng.pick(team);
-          die(s, lost, 'memory.lostOutside');
-          out.push({ key: 'scavenge.lost', params: { name: lost.name } });
-        }
-        return out;
+      case 'sendSquad': return sendSquad(s, a.squad, a.zone);
+      case 'verify': return verifyReport(s, a.report, a.how, rng);
+      case 'repairInfra': {
+        if (s.scrap < 10) throw new Error('Not enough spare parts (10 needed)');
+        s.scrap -= 10;
+        s.infra[a.plant] = clamp(s.infra[a.plant] + 25);
+        s.log.push({ day: s.day, key: `log.repaired.${a.plant}`, params: {} });
+        return [{ key: `infra.repaired.${a.plant}`, params: { hp: Math.round(s.infra[a.plant]) } }];
       }
       case 'pledge': {
         if (s.promises.some((p) => p.week === week(s))) throw new Error('Only one pledge per week');
@@ -263,7 +260,8 @@ function pickKind(rng: Rng): IncidentKind {
 export function endDay(s: GameState): Incident[] {
   if (s.over) return [];
   const happened = withRng(s, (rng) => night(s, rng));
-  if (s.day % DAYS_PER_WEEK === 0) vote(s);
+  // The first week is a grace period: the first vote is at the end of week 2.
+  if (s.day % DAYS_PER_WEEK === 0 && s.day > DAYS_PER_WEEK) vote(s);
   if (!s.over) {
     s.day += 1;
     s.turnsLeft = TURNS_PER_DAY;
@@ -287,8 +285,18 @@ function night(s: GameState, rng: Rng): Incident[] {
   s.resources.food += Math.round(farmers * 6 * fx.farmYield);
   s.resources.food += 4; // the small greenhouse inside the core always gives a little
   s.resources.food -= Math.round(n * (s.laws.rationing ? 0.6 : 0.8));
-  s.resources.water += Math.round(n * 0.9) - n - fx.waterDrain;
-  s.resources.power += Math.round(n * 0.45) - Math.round(n * 0.5) - fx.powerDrain;
+  // Water and power depend on the state of the plants, which wear down.
+  s.resources.water += Math.round(n * (0.7 + 0.45 * s.infra.waterworks / 100)) - n - fx.waterDrain;
+  s.resources.power += Math.round(n * (0.3 + 0.32 * s.infra.reactor / 100)) - Math.round(n * 0.5) - fx.powerDrain;
+  const wear = s.weather === 'storm' ? 1.5 : 0;
+  s.infra.waterworks = clamp(s.infra.waterworks - 0.6 - wear);
+  s.infra.reactor = clamp(s.infra.reactor - 0.5 - wear);
+  // Laws work through fear: it builds up every night they are in force.
+  for (const r of people) {
+    if (s.laws.curfew) r.fear = clamp(r.fear + 2.5);
+    if (s.laws.rationing) r.fear = clamp(r.fear + 1);
+    if (!s.laws.curfew && !s.laws.rationing) r.fear = clamp(r.fear - 0.4);
+  }
   for (const k of RESOURCE_KEYS) s.resources[k] = Math.max(0, s.resources[k]);
 
   if (s.resources.food === 0) for (const r of people) remember(r, s.day, 'memory.hunger', -3);
@@ -300,7 +308,8 @@ function night(s: GameState, rng: Rng): Incident[] {
   for (const seg of s.wall) seg.hp = clamp(seg.hp - fx.wallDecay);
 
   // Cameras can fail in bad weather: more blind spots tonight.
-  const blind = new Set(s.districts.filter((d) => !d.camera || rng.chance(fx.cameraLoss)).map((d) => d.id));
+  // Without power, every camera goes dark.
+  const blind = new Set(s.districts.filter((d) => !d.camera || s.resources.power === 0 || rng.chance(fx.cameraLoss)).map((d) => d.id));
 
   // Night incidents. More of them with bad weather and low trust, fewer with a curfew.
   let count = (1 + n / 20) * fx.nightIncidents * (s.laws.curfew ? 0.5 : 1);
@@ -318,6 +327,7 @@ function night(s: GameState, rng: Rng): Incident[] {
     applyIncident(s, inc, rng);
   }
   s.incidents.push(...incidents);
+  resolveSquads(s, rng);
 
   // Residents tell you some of what you did not see.
   for (const inc of incidents.filter((i) => !i.seen)) {
@@ -369,12 +379,6 @@ function applyIncident(s: GameState, inc: Incident, rng: Rng): void {
   }
 }
 
-function die(s: GameState, r: Resident, why: string): void {
-  r.alive = false;
-  s.log.push({ day: s.day, key: 'log.death', params: { name: r.name } });
-  // Grief turns into a grudge against the AI.
-  for (const id of r.friends) { const f = s.residents[id]; if (f?.alive) remember(f, s.day, why, -6); }
-}
 
 export function lying(s: GameState, k: ResourceKey): boolean {
   return s.lies[k];
@@ -413,6 +417,9 @@ function dailyMessages(s: GameState, rng: Rng): void {
     else if (r.trust > 70) key = 'msg.thanks';
     else if (r.trust < 30) key = 'msg.angry';
     else if (weakestWall(s).hp < 30) key = 'msg.wall';
+    // Nobody wants to read the same complaint three times in one morning.
+    if (s.messages.some((m) => m.day === s.day + 1 && m.key === key)) key = 'msg.small';
+    if (s.messages.some((m) => m.day === s.day + 1 && m.from === r.id)) continue;
     s.messages.push({ day: s.day + 1, from: r.id, key, params: { name: r.name } });
   }
 }
@@ -440,7 +447,7 @@ export function vote(s: GameState): { yes: number; total: number } {
     const vs = voters(s);
     let yes = 0;
     for (const r of vs) {
-      const fearVote = r.fear > 60 ? (r.fear - 60) * 0.8 : -r.fear * 0.1;
+      const fearVote = r.fear > 50 ? (r.fear - 50) * 1.1 : -r.fear * 0.1;
       const score = r.trust + fearVote + (r.rebel ? -25 : 0) + rng.int(-10, 10);
       if (score >= 45) yes += 1;
     }

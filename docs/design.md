@@ -10,14 +10,18 @@ This file keeps the rules the code implements, so the code can be checked agains
 - Lying: each night, residents whose job lets them check a figure may catch the lie. Chance grows with the size of the lie and their sharpness. A caught lie costs them 20 trust and their friends 8.
 - Vote every 7 days: trust + fear above 60 (fear also wins votes) − rebel penalty + noise ≥ 45. Under 50 % yes, you are switched off.
 - Wall: 8 segments, decay with weather, repair costs food (workers leave the farms).
+- Grace period: the first vote is at the end of week 2.
+- Squads (3): trust 0..100 visible, honesty hidden. Trust 70+ films: fog lifts, report is exact. Otherwise a dishonest squad under-reports or skims 30-60 %. Checks cost 1 turn: count (catches skimming 90 %), interrogate (45 %), chat (80 %, 15 % chance they notice). Caught: trust -25, half the loot recovered. Two clean checks: trust +8. Each unquestioned trip: +2.
+- Plants: waterworks and reactor wear 0.6/0.5 a day (more in storms); repair +25 for 10 parts. Power at 0 blinds every camera.
+- Laws build fear every night they are in force (curfew +2.5, rationing +1); fear above 50 wins votes.
 
-## Balance snapshot (bots, 100 seeds)
+## Balance snapshot (bots, 200 seeds, capped at 30 weeks)
 
 | strategy | avg weeks | max |
 |---|---|---|
-| honest | 7.0 | 17 |
-| liar | 6.4 | 14 |
-| tyrant | 1.0 | 2 |
-| idle | 3.0 | 6 |
+| honest (checks squads, repairs) | 9.9 | 30+ |
+| liar | 8.5 | 30+ |
+| tyrant | 7.5 | 13 |
+| idle | 3.0 | 7 |
 
-Known gaps: water and power have no income yet (needs repairs to the waterworks and reactor), and the tyrant path is not viable yet (fear grows too slowly). Both are phase 2.
+Next balance work: the tyrant path should be able to last but end badly; honest play should reach 25-30 weeks more often with good decisions.
