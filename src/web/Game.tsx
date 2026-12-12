@@ -7,6 +7,8 @@ import { CityView } from './city/CityView';
 import type { View } from './city/geom';
 import { Avatar, Bar, Spark, Win } from './Window';
 import { ireneLine } from './irene';
+import { blockReason, openCases, optionsFor } from '../sim/cases';
+import type { Case, Focus } from '../sim/types';
 
 const RES: ResourceKey[] = ['food', 'water', 'power', 'meds'];
 const RES_COLOR: Record<ResourceKey, string> = { food: '#6ee7b7', water: '#60a5fa', power: '#5ce1e6', meds: '#ff7ab6' };
@@ -17,7 +19,7 @@ const GUIDE = 'uptime-guide-seen';
 
 interface Feed { text: string; tone: 'ok' | 'bad' | 'info' }
 export interface Save { s: GameState; history: Record<ResourceKey, number[]>; feed: Feed[] }
-type WinId = 'resources' | 'messages' | 'squads' | 'city' | 'log';
+type WinId = 'resources' | 'messages' | 'squads' | 'city' | 'log' | 'cases';
 interface Alert { level: 'red' | 'amber' | 'info'; text: string; action?: { label: string; run: () => void } }
 interface NightSummary { day: number; seen: Incident[]; missed: number; events: string[] }
 
@@ -32,7 +34,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
   const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).get('view') === 'top' ? 'top' : 'iso'));
   const [glitch, setGlitch] = useState(false);
   const [target, setTarget] = useState<Record<number, ZoneId>>({});
-  const [wins, setWins] = useState<Record<WinId, boolean>>({ resources: true, messages: true, squads: false, city: false, log: false });
+  const [wins, setWins] = useState<Record<WinId, boolean>>({ resources: true, messages: true, squads: false, city: false, log: false, cases: true });
   const [pop, setPop] = useState<{ id: DistrictId; x: number; y: number } | null>(null);
   const [night, setNight] = useState<NightSummary | null>(null);
   const [guide, setGuide] = useState(() => !localStorage.getItem(GUIDE) && !new URLSearchParams(location.search).has('noguide'));
@@ -53,7 +55,8 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
       lines.forEach((l) => push(l.text, l.tone));
       if (lines.length) showToast({ text: lines.map((l) => l.text).join(' '), tone: lines.some((l) => l.tone === 'bad') ? 'bad' : 'ok' });
     } catch (e) {
-      const msg = String((e as Error).message);
+      const raw = String((e as Error).message);
+      const msg = raw.startsWith('need.') ? L(raw) : raw;
       push(msg, 'bad'); showToast({ text: msg, tone: 'bad' }); flash();
     }
     city.current?.update(s, lang);
@@ -98,6 +101,15 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
   const trust = Math.round(averageTrust(s));
   const pledgedThisWeek = s.promises.some((p) => p.week === week(s));
   const segName = (i: number) => `${i + 1} (${WALL_SIDE[lang][i]})`;
+  const cases = openCases(s);
+  const caseParams = (c: Case) => ({ name: s.residents[c.who[0] ?? -1]?.name ?? '—', district: c.district, squad: s.squads[c.squad ?? -1]?.name ?? '' });
+  const CaseOpts = (p: { c: Case }) => (
+    <span class="acts">{optionsFor(p.c).map((o) => {
+      const block = blockReason(s, p.c, o.id);
+      return <button key={o.id} class={`tiny ${o.id === 'arrest' || o.id === 'disperse' || o.id === 'guards' || o.id === 'punish' ? 'warn' : ''}`} disabled={!!block || o.cost > s.turnsLeft} title={block ? L(block) : ''}
+        onClick={() => run({ type: 'case', case: p.c.id, option: o.id })}>{L(`opt.${p.c.kind}.${o.id}`)} · {o.cost || L('web.free')}</button>;
+    })}</span>
+  );
 
   // ---------------------------------------------------------------- alerts: what is urgent, with the button to fix it
   const alerts: Alert[] = [];
@@ -115,6 +127,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
   for (const k of RES) if (s.lies[k]) alerts.push({ level: 'info', text: L('web.alert.lie', { resource: k }), action: { label: L('web.do.correct'), run: () => run({ type: 'correct', resource: k }) } });
   const pending = unverified(s)[0];
   if (pending) alerts.push({ level: 'info', text: L('web.alert.report', { squad: L(s.squads[pending.squad]!.name) }), action: pending.checks.includes('count') ? { label: L('web.do.squads'), run: () => toggle('squads', true) } : { label: L('web.do.count'), run: () => run({ type: 'verify', report: pending.id, how: 'count' }) } });
+  if (cases.length) alerts.push({ level: 'info', text: L('web.alert.cases', { n: cases.length }), action: { label: L('web.do.cases'), run: () => toggle('cases', true) } });
   if (voteWeek && daysToVote === 0) alerts.push({ level: 'info', text: L('web.alert.vote', { trust }) });
 
   const popDistrict = pop ? s.districts.find((d) => d.id === pop.id) : undefined;
@@ -132,6 +145,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
         </span>
         <span class="turns">{L('web.turns')} {Array.from({ length: 8 }, (_, i) => <i key={i} class={i < s.turnsLeft ? 'on' : ''} />)}</span>
         <span>{L('web.trust')} <b style={{ color: trust >= 55 ? 'var(--mint)' : trust >= 40 ? 'var(--violet)' : 'var(--pink)' }}>{trust}</b></span>
+        {s.lastPoll && <span class="dim small">📊 {s.lastPoll.pct}%</span>}
         <span class="vote">{voteWeek ? (daysToVote === 0 ? L('web.voteToday') : L('web.vote', { n: daysToVote })) : L('web.vote', { n: daysToVote + DAYS_PER_WEEK })}</span>
         <span class="spacer" />
         <span class="toggle">
@@ -171,7 +185,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
         <div class="legend"><span>{L('web.real')}</span><span>{L('web.public')}</span></div>
       </Win>
 
-      <Win title={L('web.dock.city')} x={16} y={270} w={330} accent="var(--violet)" open={wins.city} onToggle={() => toggle('city')}>
+      <Win title={L('web.dock.city')} x={360} y={180} w={340} accent="var(--violet)" open={wins.city} onToggle={() => toggle('city')}>
         <h4>{L('web.wall')}</h4>
         <div class="wall">{s.wall.map((w) => (
           <div key={w.id} class={`seg ${w.hp <= 0 ? 'breach' : ''}`}>
@@ -189,6 +203,16 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
             <button class="tiny" disabled={s.scrap < 10} onClick={() => run({ type: 'repairInfra', plant: p })}>{L('web.repair')} · 2</button>
           </div>
         ))}
+        <h4>{L('web.focus')}</h4>
+        <div class="row">{(['balanced', 'farms', 'plants', 'wall'] as Focus[]).map((f) => (
+          <button key={f} class={`tiny ${s.focus === f ? 'on' : ''}`} disabled={s.focus === f} onClick={() => run({ type: 'focus', focus: f })}>{L(`web.focus.${f}`)}</button>
+        ))}</div>
+        <h4>{L('web.cityActs')}</h4>
+        <div class="row">
+          <button class="tiny" onClick={() => run({ type: 'apologize' })}>{L('web.apologize')}</button>
+          <button class="tiny" onClick={() => run({ type: 'poll' })}>{L('web.poll')}</button>
+          {s.lastPoll && <span class="dim small">{L('web.pollResult', { day: s.lastPoll.day, pct: s.lastPoll.pct })}</span>}
+        </div>
         <h4>{L('web.laws')}</h4>
         <div class="row">
           <button class={`tiny ${s.laws.curfew ? 'on' : ''}`} onClick={() => run({ type: 'law', law: 'curfew' })}>{L('web.curfew')} · 2</button>
@@ -200,6 +224,16 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
             <button key={k} class="tiny" onClick={() => run({ type: 'pledge', key: k })}>{L(k)}</button>
           ))}</div>
         )}
+      </Win>
+
+      <Win title={L('web.w.cases')} x={16} y={262} w={330} accent="var(--coral)" badge={cases.length} open={wins.cases} onToggle={() => toggle('cases')}>
+        {cases.length === 0 && <p class="dim">{L('web.noCases')}</p>}
+        <ul class="cases">{cases.map((c) => (
+          <li key={c.id} class={`case ${c.kind}`}>
+            <div class="case-head"><b>{L(`case.title.${c.kind}`, caseParams(c))}</b><span class="dim small">{c.expires === s.day ? L('web.expiresToday') : L('web.expires', { n: c.expires - s.day })}</span></div>
+            <CaseOpts c={c} />
+          </li>
+        ))}</ul>
       </Win>
 
       <Win title={L('web.w.feed')} x={16} y={560} w={330} accent="var(--sky)" open={wins.log} onToggle={() => toggle('log')}>
@@ -217,6 +251,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
                 {r && <Avatar name={r.name} origin={r.origin} trust={r.trust} />}
                 <div>
                   <p>{L(m.key, m.params, m.from + i)}</p>
+                  {m.caseId !== undefined && cases.some((c) => c.id === m.caseId) && <CaseOpts c={s.cases[m.caseId]!} />}
                   {r?.alive && !m.key.startsWith('report') && (
                     <span class="acts">
                       <button class="tiny" onClick={() => run({ type: 'reply', resident: r.id })}>{L('web.reply')} · 1</button>
@@ -267,6 +302,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
       {/* Dock: every kind of action is one click away. */}
       <div class="dock">
         <button class={wins.resources ? 'on' : ''} onClick={() => toggle('resources')}>📊 {L('web.dock.resources')}</button>
+        <button class={wins.cases ? 'on' : ''} onClick={() => toggle('cases')}>⚑ {L('web.dock.cases')}{cases.length ? <span class="count">{cases.length}</span> : null}</button>
         <button class={wins.messages ? 'on' : ''} onClick={() => toggle('messages')}>✉ {L('web.dock.messages')}{msgs.length ? <span class="count">{msgs.length}</span> : null}</button>
         <button class={wins.squads ? 'on' : ''} onClick={() => toggle('squads')}>🎒 {L('web.dock.squads')}{unverified(s).length ? <span class="count">{unverified(s).length}</span> : null}</button>
         <button class={wins.city ? 'on' : ''} onClick={() => toggle('city')}>🧱 {L('web.dock.city')}{weak.hp < 35 ? <span class="count red">!</span> : null}</button>
@@ -287,6 +323,11 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
           {popDistrict.camera && s.resources.power > 0
             ? <button onClick={() => run({ type: 'watch', district: pop.id })}>👁 {L('web.pop.watch')}</button>
             : <p class="blindnote">{L('web.pop.blind')}</p>}
+          {!popDistrict.camera && <button disabled={s.scrap < 15} onClick={() => run({ type: 'installCamera', district: pop.id })}>📷 {L('web.pop.camera')}</button>}
+          {pop.id === 'farms' && <button disabled={s.focus === 'farms'} onClick={() => run({ type: 'focus', focus: 'farms' })}>🌾 {L('web.pop.focusFarms')}</button>}
+          {cases.filter((c) => c.district === pop.id).map((c) => (
+            <div class="popcase" key={c.id}><b>{L(`case.title.${c.kind}`, caseParams(c))}</b><CaseOpts c={c} /></div>
+          ))}
           {pop.id === 'gate' && <button onClick={() => { setPop(null); toggle('squads', true); }}>🎒 {L('web.pop.squads')}</button>}
           {pop.id === 'gate' && <button onClick={() => { setPop(null); toggle('city', true); }}>🧱 {L('web.pop.wall')}</button>}
           {(pop.id === 'waterworks' || pop.id === 'reactor') && (
@@ -313,7 +354,7 @@ export function Game(props: { lang: Lang; setLang: (l: Lang) => void; save: Save
         <div class="modal">
           <div class="card guide">
             <h3>{L('web.guide.title')}</h3>
-            <ol>{[1, 2, 3, 4, 5, 6].map((n) => <li key={n}>{L(`web.guide.${n}`)}</li>)}</ol>
+            <ol>{[1, 2, 3, 4, 7, 5, 6].map((n) => <li key={n}>{L(`web.guide.${n}`)}</li>)}</ol>
             <button class="primary" onClick={() => { localStorage.setItem(GUIDE, '1'); setGuide(false); }}>{L('web.guide.ok')}</button>
           </div>
         </div>

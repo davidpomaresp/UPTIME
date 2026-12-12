@@ -49,7 +49,13 @@ export interface Resident {
   /** 0..1: chance of noticing lies and hidden things. */
   sharpness: number;
   rebel: boolean;
+  /** The AI knows this resident is in the resistance. */
+  knownRebel?: boolean;
+  /** Detained: cannot vote or plot, but their friends remember. */
+  jailed?: boolean;
   pregnant: boolean;
+  /** The hospital is ready for the birth. */
+  birthReady?: boolean;
   friends: number[];
   memory: MemoryEntry[];
   alive: boolean;
@@ -77,6 +83,8 @@ export interface Message {
   params: Record<string, string | number>;
   /** Hint about an incident the AI did not see. */
   hintOf?: number;
+  /** Open case this message is about, if it can be acted on. */
+  caseId?: number;
 }
 
 export interface Pledge {
@@ -138,6 +146,23 @@ export interface SquadReport {
   checks: string[];
 }
 
+export type CaseKind = 'fight' | 'theft' | 'meeting' | 'sickness' | 'fire' | 'escape' | 'hungry' | 'birth' | 'rebel' | 'squadLie';
+
+/** Something that happened and that the AI can still do something about. */
+export interface Case {
+  id: number;
+  kind: CaseKind;
+  day: number;
+  /** Last day it can be acted on. After that, it resolves on its own (usually badly). */
+  expires: number;
+  district: DistrictId;
+  who: number[];
+  squad?: number;
+  resolved: string | null;
+}
+
+export type Focus = 'balanced' | 'farms' | 'plants' | 'wall';
+
 export interface GameState {
   seed: number;
   rngState: number;
@@ -166,6 +191,11 @@ export interface GameState {
   /** Spare parts for repairs. Only squads bring it. */
   scrap: number;
   zones: Zone[];
+  cases: Case[];
+  /** Where the city puts its work today. */
+  focus: Focus;
+  lastPoll: null | { day: number; pct: number };
+  lastApologyWeek: number;
   squads: Squad[];
   reports: SquadReport[];
   over: null | { reason: 'vote' | 'empty'; day: number; yes: number; total: number };

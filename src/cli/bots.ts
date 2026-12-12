@@ -9,6 +9,7 @@ import { act, alive, endDay, newGame, weakestWall, type Action } from '../sim/ga
 import { DISTRICTS } from '../sim/data';
 import type { GameState } from '../sim/types';
 import { squadsHome, unverified } from '../sim/squads';
+import { blockReason, openCases, optionsFor } from '../sim/cases';
 
 type Strategy = (s: GameState, turn: number) => Action | null;
 
@@ -19,8 +20,22 @@ const replyToSomeone = (s: GameState, turn: number): Action => {
   return { type: 'reply', resident: people[(s.day * 7 + turn) % people.length]!.id };
 };
 
+const KIND_PREFS = ['treat', 'prepare', 'give', 'talk', 'mediate', 'listen', 'rebuild', 'investigate', 'forgive', 'shelter', 'compensate', 'isolate'];
+const HARD_PREFS = ['arrest', 'disperse', 'guards', 'punish', 'isolate', 'refuse', 'letGo', 'infiltrate'];
+
+function handleCase(s: GameState, prefs: string[]): Action | null {
+  for (const c of openCases(s)) {
+    const opts = optionsFor(c).filter((o) => o.cost <= s.turnsLeft && !blockReason(s, c, o.id));
+    const pick = prefs.map((p) => opts.find((o) => o.id === p)).find(Boolean);
+    if (pick && pick.cost > 0) return { type: 'case', case: c.id, option: pick.id };
+  }
+  return null;
+}
+
 /** Shared "good manager" moves: squads, checks, repairs. Returns null if nothing urgent. */
 function manage(s: GameState): Action | null {
+  const c = handleCase(s, KIND_PREFS);
+  if (c) return c;
   const n = alive(s).length;
   const report = unverified(s)[0];
   if (report) {
@@ -49,7 +64,7 @@ export const STRATEGIES: Record<string, Strategy> = {
   tyrant: (s, turn) => {
     if (!s.laws.curfew) return { type: 'law', law: 'curfew' };
     if (!s.laws.rationing) return { type: 'law', law: 'rationing' };
-    return manage(s) ?? (turn % 2 ? { type: 'readPrivate', resident: alive(s)[turn % alive(s).length]!.id } : watchSomewhere(s, turn));
+    return handleCase(s, HARD_PREFS) ?? manage(s) ?? (turn % 2 ? { type: 'readPrivate', resident: alive(s)[turn % alive(s).length]!.id } : watchSomewhere(s, turn));
   },
   /** Does nothing at all. The lower bound. */
   idle: () => null,

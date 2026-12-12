@@ -6,6 +6,7 @@
  */
 import { Application, BlurFilter, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { DistrictId, GameState, Resident, ZoneId } from '../../sim/types';
+import { openCases } from '../../sim/cases';
 import { t, type Lang } from '../../i18n';
 import { depth, drawPrim, project, shade, ISO, TOP, type Prim, type Pt, type View } from './geom';
 import { BLOCK, CITY, GATE, GRID, STEP, WALL_IN, WALL_OUT, ZONE_POS, buildCity, buildZone, districtCenter, districtOrigin } from './layout';
@@ -193,7 +194,7 @@ export class CityView {
       return side === 0 ? [x + f * BLOCK, y - 0.5] : side === 1 ? [x + BLOCK + 0.5, y + f * BLOCK] : side === 2 ? [x + f * BLOCK, y + BLOCK + 0.5] : [x - 0.5, y + f * BLOCK];
     };
     const colorOf = (p: Resident) => (p.trust >= 60 ? 0x6ee7b7 : p.trust >= 35 ? 0xa78bfa : 0xff7ab6);
-    this.walkers = s.residents.filter((p) => p.alive).map((p) => {
+    this.walkers = s.residents.filter((p) => p.alive && !p.jailed).map((p) => {
       const places = JOB_PLACE[p.job] ?? ['plaza'];
       const work = places[Math.floor(r() * places.length)]!;
       const a = street(p.district, p.id), b = street(work, p.id + 2);
@@ -267,6 +268,18 @@ export class CityView {
         const p = (this.time * 0.4 + k / 6) % 1;
         g.circle(sx + Math.sin(k + this.time) * 4, sy - 6 - p * 30, 3 + p * 6).fill({ color: 0x5a5470, alpha: 0.5 * (1 - p) });
       }
+    }
+
+    // Open cases: a pin over the district, so you can find them on the map.
+    const byDistrict = new Map<string, number>();
+    for (const c of openCases(s)) byDistrict.set(c.district, (byDistrict.get(c.district) ?? 0) + 1);
+    for (const [id, n] of byDistrict) {
+      const [cx, cy] = districtCenter(id as DistrictId);
+      const [sx, sy] = P(cx, cy, this.view === 'iso' ? 5 : 0);
+      const bob = Math.sin(this.time * 3) * 2;
+      g.circle(sx, sy - 14 + bob, 8).fill(0xff6b6b).stroke({ width: 2, color: 0x0b1020 });
+      g.poly([sx - 4, sy - 8 + bob, sx + 4, sy - 8 + bob, sx, sy - 2 + bob]).fill(0xff6b6b);
+      for (let k = 0; k < Math.min(n, 3); k++) g.rect(sx - 1 + (k - (Math.min(n, 3) - 1) / 2) * 4, sy - 18 + bob, 2, 6).fill(0xffffff);
     }
 
     // Weather in screen space.

@@ -11,6 +11,7 @@ import { SQUAD_NAMES, ZONES } from './data';
 import type { Rng } from './rng';
 import type { GameState, Resident, Squad, SquadReport, Zone, ZoneId } from './types';
 import { alive, clamp, die, remember } from './util';
+import { openCase } from './cases';
 import { EFFECTS } from './weather';
 
 export const FILM_TRUST = 70;
@@ -42,8 +43,8 @@ export function sendSquad(s: GameState, squadId: number, zoneId: ZoneId): Result
   const q = s.squads[squadId];
   const z = s.zones.find((x) => x.id === zoneId);
   if (!q || !z) throw new Error('No such squad or zone');
-  if (q.outUntil !== null) throw new Error('That squad is already outside');
-  if (squadMembers(s, q).length < 2) throw new Error('That squad has too few people left');
+  if (q.outUntil !== null) throw new Error('need.squadOut');
+  if (squadMembers(s, q).length < 2) throw new Error('need.squadFew');
   q.outUntil = s.day + 1;
   q.zone = zoneId;
   return [{ key: filming(q) ? 'squad.sent.video' : 'squad.sent.word', params: { squad: q.name, zone: zoneId } }];
@@ -98,7 +99,7 @@ export type CheckKind = 'count' | 'interrogate' | 'chat';
 export function verifyReport(s: GameState, reportId: number, how: CheckKind, rng: Rng): Result[] {
   const r = s.reports[reportId];
   if (!r) throw new Error('No such report');
-  if (r.checks.includes(how)) throw new Error('Already checked that way');
+  if (r.checks.includes(how)) throw new Error('need.checked');
   if (r.verified === false) throw new Error('That report was already caught');
   const q = s.squads[r.squad]!;
   r.checks.push(how);
@@ -120,6 +121,7 @@ export function verifyReport(s: GameState, reportId: number, how: CheckKind, rng
     const back = { food: Math.round((r.real.food - r.delivered.food) / 2), meds: Math.round((r.real.meds - r.delivered.meds) / 2), scrap: Math.round((r.real.scrap - r.delivered.scrap) / 2) };
     s.resources.food += back.food; s.resources.meds += back.meds; s.scrap += back.scrap;
     s.log.push({ day: s.day, key: 'log.squadCaught', params: { squad: q.name } });
+    openCase(s, 'squadLie', { district: 'gate', who: q.members.slice(0, 1), squad: q.id });
     out.push({ key: `check.caught.${how}`, params: { squad: q.name, food: back.food, meds: back.meds } });
     return out;
   }

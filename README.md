@@ -30,6 +30,9 @@ What is in:
 - six places outside the wall hidden in fog until filmed
 - a waterworks and a reactor that wear down and need spare parts that only squads bring; no power means every camera goes dark
 - laws that build fear night after night: ruling by fear is a real (and costly) path
+- open cases: every fight, theft, secret meeting, sick resident, fire, escape attempt, hungry neighbour, birth, known rebel or lying squad becomes a case with options; ignore it and it resolves on its own, usually badly
+- work priority (farms, plants, wall), new cameras for blind spots, public apologies, polls, births
+- design rule: every problem the game shows has a visible fix ([docs/problemas.md](docs/problemas.md))
 - a city view in PixiJS with people walking, day and night, rain, snow and fog, blind spots, fires and raids you saw
 - draggable windows: resources with sparklines, messages with avatars, squads, city, Irene the technician, log, ticker
 - Spanish and English from day one
