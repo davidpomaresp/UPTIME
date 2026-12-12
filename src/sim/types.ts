@@ -1,0 +1,118 @@
+export type ResourceKey = 'food' | 'water' | 'power' | 'meds';
+export type Resources = Record<ResourceKey, number>;
+
+export type Weather = 'fog' | 'rain' | 'storm' | 'clear' | 'heat' | 'snow';
+
+export type DistrictId =
+  | 'reactor' | 'core' | 'waterworks' | 'farms'
+  | 'oldtown' | 'plaza' | 'leisure' | 'workshops'
+  | 'shacks' | 'park' | 'hospital' | 'gate'
+  | 'camp' | 'ruins' | 'rowhouses' | 'warehouses';
+
+export interface District {
+  id: DistrictId;
+  /** Wealth 0..1: poorer districts suffer more from rain, cold and hunger. */
+  wealth: number;
+  /** Is there a working camera here? Blind spots hide what happens. */
+  camera: boolean;
+}
+
+export interface WallSegment {
+  id: number;
+  /** Condition 0..100. Raids hit the weakest segment. */
+  hp: number;
+}
+
+export type Job =
+  | 'cook' | 'nurse' | 'doctor' | 'farmer' | 'electrician' | 'teacher'
+  | 'guard' | 'mechanic' | 'scavenger' | 'storekeeper' | 'child' | 'retired';
+
+export interface MemoryEntry {
+  day: number;
+  /** i18n key of what happened, e.g. 'memory.helped'. */
+  what: string;
+  /** How much it moved their trust in the AI. */
+  delta: number;
+}
+
+export interface Resident {
+  id: number;
+  name: string;
+  origin: string;
+  age: number;
+  job: Job;
+  district: DistrictId;
+  /** 0..100: how much they trust the AI. */
+  trust: number;
+  /** 0..100: how much they fear the AI. */
+  fear: number;
+  /** 0..1: chance of noticing lies and hidden things. */
+  sharpness: number;
+  rebel: boolean;
+  pregnant: boolean;
+  friends: number[];
+  memory: MemoryEntry[];
+  alive: boolean;
+}
+
+export type IncidentKind = 'fight' | 'theft' | 'meeting' | 'escape' | 'fire' | 'raid' | 'sickness' | 'romance';
+
+export interface Incident {
+  id: number;
+  day: number;
+  kind: IncidentKind;
+  district: DistrictId;
+  night: boolean;
+  /** Did the AI see it (camera, report, inspection)? */
+  seen: boolean;
+  /** Residents involved, if any. */
+  who: number[];
+}
+
+export interface Message {
+  day: number;
+  from: number;
+  /** i18n key and its parameters. */
+  key: string;
+  params: Record<string, string | number>;
+  /** Hint about an incident the AI did not see. */
+  hintOf?: number;
+}
+
+export interface Pledge {
+  key: 'promise.doubleRations' | 'promise.noOneOutside' | 'promise.fixWall';
+  week: number;
+  kept: boolean | null;
+}
+
+export interface LogEntry {
+  day: number;
+  key: string;
+  params: Record<string, string | number>;
+}
+
+export interface GameState {
+  seed: number;
+  rngState: number;
+  day: number; // 1-based
+  turnsLeft: number;
+  weather: Weather;
+  forecast: Weather[];
+  resources: Resources;
+  /** What the public panel shows. Differs from `resources` when you lie. */
+  published: Resources;
+  residents: Resident[];
+  districts: District[];
+  wall: WallSegment[];
+  incidents: Incident[];
+  messages: Message[];
+  promises: Pledge[];
+  laws: { curfew: boolean; rationing: boolean };
+  /** Figures the AI is currently faking on the public panel. */
+  lies: Record<ResourceKey, boolean>;
+  /** Public decision log the residents can quote. */
+  log: LogEntry[];
+  /** How many residents lost trust because they caught a lie. */
+  liesCaught: number;
+  over: null | { reason: 'vote' | 'empty'; day: number; yes: number; total: number };
+}
