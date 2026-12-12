@@ -106,3 +106,19 @@ describe('night', () => {
     expect(s.messages.some((m) => m.hintOf !== undefined)).toBe(true);
   });
 });
+
+describe('calm mornings', () => {
+  it('never more than four new messages a morning', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const s = newGame({ seed });
+      for (let d = 0; d < 20 && !s.over; d++) {
+        endDay(s);
+        const today = s.messages.filter((m) => m.day === s.day && !m.key.startsWith('report'));
+        expect(today.length).toBeLessThanOrEqual(4);
+      }
+    }
+  });
+  it('the first morning has someone to answer', () => {
+    expect(newGame({ seed: 1 }).messages.length).toBeGreaterThan(0);
+  });
+});

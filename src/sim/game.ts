@@ -69,6 +69,11 @@ export function newGame(opts: NewGameOptions = {}): GameState {
     over: null,
   };
   state.squads = makeSquads(residents, rng);
+  // The first morning: a couple of people say hello, so there is someone to answer.
+  for (const r of [rng.pick(residents), rng.pick(residents)]) {
+    if (r.age < 12 || state.messages.some((m) => m.from === r.id)) continue;
+    state.messages.push({ day: 1, from: r.id, key: 'msg.first', params: { name: r.name } });
+  }
   state.rngState = rng.state();
   return state;
 }
@@ -208,8 +213,8 @@ export function act(s: GameState, a: Action): { key: string; params: Record<stri
         if (!seg) throw new Error('No such wall segment');
         seg.hp = clamp(seg.hp + 25);
         s.resources.food = Math.max(0, s.resources.food - 8); // workers away from the farms
-        s.log.push({ day: s.day, key: 'log.wallRepaired', params: { segment: a.segment } });
-        return [{ key: 'wall.repaired', params: { segment: a.segment, hp: seg.hp } }];
+        s.log.push({ day: s.day, key: 'log.wallRepaired', params: { segment: a.segment + 1 } });
+        return [{ key: 'wall.repaired', params: { segment: a.segment + 1, hp: Math.round(seg.hp) } }];
       }
       case 'law': {
         const on = !s.laws[a.law];
@@ -312,8 +317,9 @@ function night(s: GameState, rng: Rng): Incident[] {
   const blind = new Set(s.districts.filter((d) => !d.camera || s.resources.power === 0 || rng.chance(fx.cameraLoss)).map((d) => d.id));
 
   // Night incidents. More of them with bad weather and low trust, fewer with a curfew.
-  let count = (1 + n / 20) * fx.nightIncidents * (s.laws.curfew ? 0.5 : 1);
-  if (averageTrust(s) < 40) count += 1.5;
+  // Calm by design: two or three things a night, not a flood.
+  let count = (0.5 + n / 35) * fx.nightIncidents * (s.laws.curfew ? 0.5 : 1);
+  if (averageTrust(s) < 40) count += 1;
   const incidents: Incident[] = [];
   for (let k = 0; k < Math.round(count + rng.next()); k++) {
     const kind = pickKind(rng);
@@ -329,13 +335,15 @@ function night(s: GameState, rng: Rng): Incident[] {
   s.incidents.push(...incidents);
   resolveSquads(s, rng);
 
-  // Residents tell you some of what you did not see.
-  for (const inc of incidents.filter((i) => !i.seen)) {
+  // At most one resident tells you about something you missed: the most serious one.
+  const SERIOUS: IncidentKind[] = ['raid', 'fire', 'meeting', 'theft', 'fight', 'escape', 'sickness', 'romance'];
+  const missed = incidents.filter((i) => !i.seen).sort((a, b) => SERIOUS.indexOf(a.kind) - SERIOUS.indexOf(b.kind));
+  for (const inc of missed) {
     const witnesses = people.filter((r) => r.alive && r.district === inc.district && r.trust > 35);
-    if (witnesses.length && rng.chance(0.55)) {
-      const w = rng.pick(witnesses);
-      s.messages.push({ day: s.day + 1, from: w.id, key: `hint.${inc.kind}`, params: { name: w.name, district: inc.district }, hintOf: inc.id });
-    }
+    if (!witnesses.length || !rng.chance(0.6)) continue;
+    const w = rng.pick(witnesses);
+    s.messages.push({ day: s.day + 1, from: w.id, key: `hint.${inc.kind}`, params: { name: w.name, district: inc.district }, hintOf: inc.id });
+    break;
   }
   // Without a lie, the public panel follows reality (after the night's losses).
   for (const k of RESOURCE_KEYS) if (!lying(s, k)) s.published[k] = s.resources[k];
@@ -367,11 +375,20 @@ function applyIncident(s: GameState, inc: Incident, rng: Rng): void {
       break;
     case 'raid': {
       const seg = weakestWall(s);
+      const was = seg.hp;
       seg.hp = clamp(seg.hp - rng.int(15, 35));
-      if (seg.hp === 0) {
-        s.resources.food = Math.max(0, s.resources.food - 40);
-        s.log.push({ day: s.day, key: 'log.breach', params: { segment: seg.id } });
-        for (const p of alive(s)) remember(p, s.day, 'memory.breach', -5);
+      if (was <= 0) {
+        // Through an open breach the raiders get inside.
+        s.resources.food = Math.max(0, s.resources.food - 30);
+        s.resources.meds = Math.max(0, s.resources.meds - 5);
+        s.log.push({ day: s.day, key: 'log.raidersIn', params: { segment: seg.id + 1 } });
+        const victim = alive(s).filter((p) => p.age >= 16);
+        if (victim.length && rng.chance(0.35)) die(s, rng.pick(victim), 'memory.raidDeath');
+        for (const p of alive(s)) remember(p, s.day, 'memory.breach', -3);
+      } else if (seg.hp === 0) {
+        s.resources.food = Math.max(0, s.resources.food - 20);
+        s.log.push({ day: s.day, key: 'log.breach', params: { segment: seg.id + 1 } });
+        for (const p of alive(s)) remember(p, s.day, 'memory.breach', -4);
       }
       break;
     }
@@ -409,7 +426,10 @@ function catchLies(s: GameState, rng: Rng): void {
 
 function dailyMessages(s: GameState, rng: Rng): void {
   const people = alive(s).filter((r) => r.age >= 12);
-  for (let k = 0; k < 3 && people.length; k++) {
+  // One message a morning, sometimes two. Never more than four in total.
+  const today = () => s.messages.filter((m) => m.day === s.day + 1).length;
+  const wanted = rng.chance(0.4) ? 2 : 1;
+  for (let k = 0; k < wanted && people.length && today() < 4; k++) {
     const r = rng.pick(people);
     let key = 'msg.small';
     if (s.resources.food < alive(s).length * 2) key = 'msg.hungry';

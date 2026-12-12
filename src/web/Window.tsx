@@ -2,9 +2,9 @@ import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
 /** A draggable, collapsible window: the AI's interface is a desktop of panels. */
-export function Win(props: { title: string; x: number; y: number; w: number; accent?: string; children: ComponentChildren; badge?: string | number; closed?: boolean }) {
-  const [pos, setPos] = useState({ x: props.x, y: props.y });
-  const [open, setOpen] = useState(!props.closed);
+export function Win(props: { title: string; x: number; y: number; w: number; accent?: string; children: ComponentChildren; badge?: string | number; open: boolean; onToggle: () => void }) {
+  const [pos, setPos] = useState({ x: props.x < 0 ? Math.max(0, window.innerWidth + props.x) : props.x, y: props.y });
+  const open = props.open;
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const down = (e: PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -12,15 +12,16 @@ export function Win(props: { title: string; x: number; y: number; w: number; acc
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const move = (e: PointerEvent) => { if (drag.current) setPos({ x: Math.max(0, e.clientX - drag.current.dx), y: Math.max(48, e.clientY - drag.current.dy) }); };
+  if (!open) return null;
   return (
     <section class="win" style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${props.w}px`, '--accent': props.accent ?? 'var(--cyan)' }}>
       <header onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }}>
         <span class="dot" />
         <span class="title">{props.title}</span>
         {props.badge !== undefined && props.badge !== 0 && <span class="badge">{props.badge}</span>}
-        <button class="min" onClick={() => setOpen(!open)} aria-label="toggle">{open ? '–' : '+'}</button>
+        <button class="min" onClick={props.onToggle} aria-label="close">×</button>
       </header>
-      {open && <div class="body">{props.children}</div>}
+      <div class="body">{props.children}</div>
     </section>
   );
 }

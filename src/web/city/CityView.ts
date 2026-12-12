@@ -43,7 +43,7 @@ export class CityView {
   private nightAnim: number | null = null;
   private zoom = 1;
   private pan: Pt = [0, 0];
-  onDistrict: (id: DistrictId) => void = () => {};
+  onDistrict: (id: DistrictId, x: number, y: number) => void = () => {};
 
   static async create(el: HTMLElement): Promise<CityView> {
     const v = new CityView();
@@ -142,6 +142,14 @@ export class CityView {
       }
       this.label(t(this.lang, 'ui.blind'), [x + BLOCK / 2, y + BLOCK - 0.6], 0xa78bfa, 9);
     }
+
+    // Wall segment numbers with their state, so the panel and the map match.
+    const len = WALL_OUT - WALL_IN, q = len / 4;
+    const segMid: Pt[] = [[WALL_IN + q, WALL_IN - 1.2], [WALL_IN + 3 * q, WALL_IN - 1.2], [WALL_OUT + 1.6, WALL_IN + q - 3], [WALL_OUT + 1.6, WALL_IN + 3 * q], [WALL_IN + q, WALL_OUT + 2.2], [WALL_IN + 3 * q, WALL_OUT + 2.2], [WALL_IN - 1.6, WALL_IN + q], [WALL_IN - 1.6, WALL_IN + 3 * q]];
+    s.wall.forEach((w, i) => {
+      const col = w.hp <= 0 ? 0xff6b6b : w.hp < 30 ? 0xff7ab6 : w.hp < 60 ? 0xa78bfa : 0x6ee7b7;
+      this.label(w.hp <= 0 ? `▲${i + 1} ${t(this.lang, 'ui.breach')}` : `${i + 1} · ${Math.round(w.hp)}%`, segMid[i]!, col, w.hp < 30 ? 11 : 9);
+    });
 
     // Labels.
     for (const row of GRID) for (const id of row) {
@@ -312,7 +320,7 @@ export class CityView {
       : [lx / TOP.t, ly / TOP.t];
     const c = Math.floor(x / STEP), r = Math.floor(y / STEP);
     const id = GRID[r]?.[c];
-    if (id && x - c * STEP <= BLOCK && y - r * STEP <= BLOCK) this.onDistrict(id);
+    if (id && x - c * STEP <= BLOCK && y - r * STEP <= BLOCK) this.onDistrict(id, e.clientX, e.clientY);
   }
 }
 
